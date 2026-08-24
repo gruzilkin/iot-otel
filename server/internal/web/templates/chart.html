@@ -30,10 +30,10 @@ const DRAW_OPTIONS = { showSymbol: false, sampling: 'lttb', large: true };
 // from this order by construction rather than by being kept in step by hand.
 const SERIES = [
   { key: 'temperature', unit: ' C',    decimals: 2, axis: { name: 'C',    position: 'left'  } },
-  { key: 'humidity',    unit: ' %',    decimals: 2, axis: { name: '%',    position: 'left',  offset: 60 } },
+  { key: 'humidity',    unit: ' %',    decimals: 2, axis: { name: '%',    position: 'left'  } },
   { key: 'ppm',         unit: ' ppm',  decimals: 0, axis: { name: 'ppm',  position: 'right' } },
-  { key: 'voc',         unit: '',      decimals: 0, axis: { name: 'voc',  position: 'right', offset: 60 } },
-  { key: 'pressure',    unit: ' hPa',  decimals: 2, axis: { name: 'hPa',  position: 'left',  offset: 120 } },
+  { key: 'voc',         unit: '',      decimals: 0, axis: { name: 'voc',  position: 'right' } },
+  { key: 'pressure',    unit: ' hPa',  decimals: 2, axis: { name: 'hPa',  position: 'left'  } },
 ];
 const KEYS = SERIES.map(s => s.key);
 const BY_KEY = Object.fromEntries(SERIES.map(s => [s.key, s]));
@@ -51,6 +51,31 @@ const chart = echarts.init(document.getElementById('chart'), prefersDark ? 'dark
 // keeps the right edge in percent mode so it re-sticks to the newest sample as
 // data streams in (endValue would freeze it at the load-time extent). With no
 // data yet the spread is empty and the full range shows.
+// Y-axes are packed dynamically: each visible axis takes an AXIS_GAP-wide slot
+// on its side of the plot, hidden ones (legend-deselected series) collapse
+// entirely, and the grid margins shrink to just what the visible axes need --
+// so disabling signals gives the plot area back instead of leaving gaps.
+const AXIS_GAP = 60;
+function layoutAxes(selected) {
+  const used = { left: 0, right: 0 };
+  const yAxis = SERIES.map(s => {
+    const visible = !selected || selected[s.key] !== false;
+    const offset = visible ? used[s.axis.position] : 0;
+    if (visible) used[s.axis.position] += AXIS_GAP;
+    // scale: don't force zero into the range (pressure sits ~1013, not near 0);
+    // boundaryGap: pad the data extent by 10% each side. With dataZoom's default
+    // filterMode, each axis rescales to the data actually visible in the window.
+    return {
+      type: 'value', scale: true, boundaryGap: ['10%', '10%'],
+      ...s.axis, show: visible, offset,
+    };
+  });
+  // The outermost axis draws its labels outward from its line, so each side
+  // needs one AXIS_GAP beyond the last offset -- which is exactly `used`. Keep
+  // a minimum so x-axis labels can overhang when a side has no axes at all.
+  return { yAxis, grid: { left: Math.max(used.left, 40), right: Math.max(used.right, 40) } };
+}
+
 const INITIAL_WINDOW_MS = 3 * 60 * 60 * 1000;
 const newest = latestTime();
 const initialWindow = newest === null
@@ -67,12 +92,7 @@ chart.setOption({
   tooltip: { trigger: 'axis' },
   legend: { data: KEYS },
   xAxis: { type: 'time' },
-  // scale: don't force zero into the range (pressure sits ~1013, not near 0);
-  // boundaryGap: pad the data extent by 10% each side. With dataZoom's default
-  // filterMode, each axis rescales to the data actually visible in the window.
-  yAxis: SERIES.map(s => ({
-    type: 'value', scale: true, boundaryGap: ['10%', '10%'], ...s.axis,
-  })),
+  ...layoutAxes(null),
   dataZoom: [{ type: 'inside', ...initialWindow }, { type: 'slider', ...initialWindow }],
   series: SERIES.map((s, i) => ({
     name: s.key, type: 'line', yAxisIndex: i, data: chartData[s.key],
@@ -143,6 +163,10 @@ function fetchUpdates(start, end) {
 if (initialWindow.startValue != null) {
   scheduleFetch(initialWindow.startValue, initialWindow.endValue);
 }
+
+// Repack the axes whenever the legend selection changes; setOption merges the
+// new show/offset/grid values into the live chart.
+chart.on('legendselectchanged', e => chart.setOption(layoutAxes(e.selected)));
 
 chart.on('datazoom', () => {
   const dz = chart.getOption().dataZoom[0];
