@@ -14,6 +14,7 @@ Env:
 import asyncio
 import os
 import signal
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
@@ -182,10 +183,18 @@ async def main():
     ]
     stream_task = asyncio.create_task(streamer(outgoing_queue, stopping))
 
-    # Run until a shutdown signal (or the streamer unexpectedly exits).
+    # Run until a shutdown signal, the streamer unexpectedly exiting, or a sensor
+    # reader dying (e.g. an I2C error): crash-and-restart re-initializes the
+    # hardware, instead of silently losing that sensor's readings forever.
     stop_wait = asyncio.create_task(stopping.wait())
-    await asyncio.wait({stream_task, stop_wait}, return_when=asyncio.FIRST_COMPLETED)
+    await asyncio.wait(
+        {*sensor_tasks, stream_task, stop_wait}, return_when=asyncio.FIRST_COMPLETED
+    )
     stop_wait.cancel()
+
+    failed = [t for t in sensor_tasks if t.done() and t.exception() is not None]
+    for task in failed:
+        traceback.print_exception(task.exception())
 
     # 1. Stop hardware readers first, so nothing new enters the outgoing queue.
     for task in sensor_tasks:
@@ -204,6 +213,9 @@ async def main():
     if not stream_task.done():
         stream_task.cancel()
     await asyncio.gather(stream_task, return_exceptions=True)
+
+    if failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
