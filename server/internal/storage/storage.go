@@ -4,9 +4,11 @@ package storage
 import (
 	"context"
 
+	"github.com/exaring/otelpgx"
 	"github.com/gruzilkin/iot-otel/server/internal/model"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/metric/noop"
 )
 
 // Writer accepts readings for durable storage. Implementations may batch.
@@ -23,7 +25,16 @@ type DB interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
-// NewPool opens a pgx connection pool.
+// NewPool opens a pgx connection pool instrumented with OpenTelemetry, using the
+// global tracer provider (a no-op until main installs a real one). Inside a
+// traced operation, pgx adds child spans for the pool acquire and the SQL itself
+// under the caller's StartQuery span. otelpgx's own duration metric is off:
+// StartQuery records db.client.operation.duration with explicit names instead.
 func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
-	return pgxpool.New(ctx, dsn)
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ConnConfig.Tracer = otelpgx.NewTracer(otelpgx.WithMeterProvider(noop.NewMeterProvider()))
+	return pgxpool.NewWithConfig(ctx, cfg)
 }

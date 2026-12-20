@@ -161,7 +161,10 @@ func (w *BatchWriter) flush(batch []model.Reading) {
 	w.log.Error("batch flush failed; dropping readings", "count", len(batch), "err", lastErr)
 }
 
-func (w *BatchWriter) exec(ctx context.Context, batch []model.Reading) error {
+func (w *BatchWriter) exec(ctx context.Context, batch []model.Reading) (err error) {
+	ctx, q := StartQuery(ctx, "InsertReadings")
+	defer func() { q.End(err) }()
+
 	var sb strings.Builder
 	sb.WriteString("INSERT INTO sensor_data (device_id, sensor_name, sensor_value, received_at) VALUES ")
 	args := make([]any, 0, len(batch)*insertCols)
@@ -173,6 +176,6 @@ func (w *BatchWriter) exec(ctx context.Context, batch []model.Reading) error {
 		fmt.Fprintf(&sb, "($%d,$%d,$%d,$%d)", n+1, n+2, n+3, n+4)
 		args = append(args, batch[i].DeviceID, batch[i].SensorName, batch[i].Value, batch[i].ObservedAt)
 	}
-	_, err := w.db.Exec(ctx, sb.String(), args...)
+	_, err = w.db.Exec(ctx, sb.String(), args...)
 	return err
 }

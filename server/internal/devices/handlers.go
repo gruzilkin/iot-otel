@@ -37,7 +37,7 @@ func (h *Handler) Index(w http.ResponseWriter, r *http.Request) {
 	uid, _ := h.users.UserID(r.Context())
 	ds, err := h.svc.List(r.Context(), uid)
 	if err != nil {
-		h.fail(w, err)
+		h.fail(w, r, err)
 		return
 	}
 	_ = web.RenderDevicesPage(w, web.DevicesPage{CSRFToken: h.csrf(r.Context()), Devices: deviceViews(ds)})
@@ -52,7 +52,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := h.svc.Create(r.Context(), uid, name); err != nil {
-		h.fail(w, err)
+		h.fail(w, r, err)
 		return
 	}
 	h.renderList(w, r, uid)
@@ -66,7 +66,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.Delete(r.Context(), uid, id); err != nil && !errors.Is(err, ErrNotFound) {
-		h.fail(w, err)
+		h.fail(w, r, err)
 		return
 	}
 	h.renderList(w, r, uid)
@@ -90,7 +90,7 @@ func (h *Handler) AddToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := h.svc.AddToken(r.Context(), uid, id); err != nil {
-		h.handleErr(w, err)
+		h.handleErr(w, r, err)
 		return
 	}
 	h.renderEdit(w, r, uid, id)
@@ -104,7 +104,7 @@ func (h *Handler) DeleteToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.DeleteToken(r.Context(), uid, deviceID, r.PathValue("tokenId")); err != nil {
-		h.handleErr(w, err)
+		h.handleErr(w, r, err)
 		return
 	}
 	h.renderEdit(w, r, uid, deviceID)
@@ -113,7 +113,7 @@ func (h *Handler) DeleteToken(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) renderList(w http.ResponseWriter, r *http.Request, uid int64) {
 	ds, err := h.svc.List(r.Context(), uid)
 	if err != nil {
-		h.fail(w, err)
+		h.fail(w, r, err)
 		return
 	}
 	_ = web.RenderDeviceList(w, web.DeviceListView{Devices: deviceViews(ds)})
@@ -122,7 +122,7 @@ func (h *Handler) renderList(w http.ResponseWriter, r *http.Request, uid int64) 
 func (h *Handler) renderEdit(w http.ResponseWriter, r *http.Request, uid, deviceID int64) {
 	d, toks, err := h.svc.Get(r.Context(), uid, deviceID)
 	if err != nil {
-		h.handleErr(w, err)
+		h.handleErr(w, r, err)
 		return
 	}
 	_ = web.RenderDeviceEdit(w, web.DeviceEditView{
@@ -131,16 +131,16 @@ func (h *Handler) renderEdit(w http.ResponseWriter, r *http.Request, uid, device
 	})
 }
 
-func (h *Handler) handleErr(w http.ResponseWriter, err error) {
+func (h *Handler) handleErr(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, ErrNotFound) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	h.fail(w, err)
+	h.fail(w, r, err)
 }
 
-func (h *Handler) fail(w http.ResponseWriter, err error) {
-	h.log.Error("devices handler", "err", err)
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	h.log.ErrorContext(r.Context(), "devices handler", "err", err)
 	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/gruzilkin/iot-otel/server/internal/storage"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -45,7 +46,9 @@ func (s *TokenStore) Lookup(ctx context.Context, token string) (int64, error) {
 		deviceID   int64
 		validUntil time.Time
 	)
+	ctx, q := storage.StartQuery(ctx, "LookupDeviceToken")
 	err := s.db.QueryRow(ctx, tokenQuery, token).Scan(&deviceID, &validUntil)
+	q.End(err)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrTokenUnknown
 	}

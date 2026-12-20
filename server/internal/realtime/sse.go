@@ -56,7 +56,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	allowed, err := h.authz.Authorize(r.Context(), deviceID)
 	if err != nil {
-		h.log.Error("authorize", "err", err)
+		h.log.ErrorContext(r.Context(), "authorize", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}

@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/exaring/otelpgx"
 	ingestv1 "github.com/gruzilkin/iot-otel/server/api/gen/ingest/v1"
 	"github.com/gruzilkin/iot-otel/server/internal/auth"
 	"github.com/gruzilkin/iot-otel/server/internal/charts"
@@ -30,6 +31,9 @@ import (
 	"github.com/gruzilkin/iot-otel/server/internal/storage"
 	"github.com/gruzilkin/iot-otel/server/internal/web"
 	"go.opentelemetry.io/contrib/bridges/otelslog"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"google.golang.org/grpc"
 )
 
@@ -83,6 +87,30 @@ func run(log *slog.Logger) error {
 		log.Info("OTel logs disabled (set OTEL_EXPORTER_OTLP_ENDPOINT to enable)")
 	}
 
+	// Install the global tracer and meter providers before building anything
+	// instrumented (the pgx pool, the HTTP handler), and register them before
+	// pool.Close so that, by LIFO, they flush after the pool is gone.
+	if metrics.TracesEnabled() {
+		tp, err := metrics.NewTracerProvider(context.Background())
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tp.Shutdown(context.Background()) }()
+		otel.SetTracerProvider(tp)
+		log.Info("OTel traces enabled")
+	} else {
+		log.Info("OTel traces disabled (set OTEL_EXPORTER_OTLP_ENDPOINT to enable)")
+	}
+	var mp *sdkmetric.MeterProvider
+	if metrics.Enabled() {
+		var err error
+		if mp, err = metrics.NewMeterProvider(context.Background()); err != nil {
+			return err
+		}
+		defer func() { _ = mp.Shutdown(context.Background()) }()
+		otel.SetMeterProvider(mp)
+	}
+
 	pool, err := storage.NewPool(context.Background(), cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -93,12 +121,7 @@ func run(log *slog.Logger) error {
 	writer := storage.NewBatchWriter(pool, cfg.BatchMaxSize, cfg.BatchQueueCap, cfg.BatchMaxLatency, log)
 	tokens := auth.NewTokenStore(pool)
 
-	if metrics.Enabled() {
-		mp, err := metrics.NewMeterProvider(context.Background())
-		if err != nil {
-			return err
-		}
-		defer func() { _ = mp.Shutdown(context.Background()) }()
+	if mp != nil {
 		meter := mp.Meter("github.com/gruzilkin/iot-otel/server")
 		agg, err := metrics.NewAggregator(meter)
 		if err != nil {
@@ -106,6 +129,11 @@ func run(log *slog.Logger) error {
 		}
 		go agg.Run(h.SubscribeAll())
 		if err := metrics.RegisterRuntime(meter, h, writer); err != nil {
+			return err
+		}
+		// Connection pool gauges (in use, idle, acquire waits): shows whether
+		// queries queue for a connection.
+		if err := otelpgx.RecordStats(pool); err != nil {
 			return err
 		}
 		log.Info("OTel metrics enabled")
@@ -181,8 +209,11 @@ func run(log *slog.Logger) error {
 		http.Redirect(w, r, "/devices", http.StatusFound)
 	})
 
-	// Sessions load/save wraps everything; CSRF guards mutating requests.
-	rootHandler := sessions.LoadAndSave(authH.RequireCSRF(mux))
+	// Sessions load/save wraps everything; CSRF guards mutating requests. The
+	// OTel handler is outermost so its span covers the whole request, and
+	// RouteMiddleware sits directly on the mux to report the matched route back
+	// to it through the request copies the middleware in between makes.
+	rootHandler := metrics.NewHTTPHandler(sessions.LoadAndSave(authH.RequireCSRF(otelhttp.RouteMiddleware(mux))))
 	httpServer := &http.Server{Addr: cfg.HTTPAddr, Handler: rootHandler}
 
 	grpcLis, err := net.Listen("tcp", cfg.GRPCAddr)

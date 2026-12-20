@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/github"
 )
@@ -38,10 +39,20 @@ func NewGitHubProvider(clientID, clientSecret, redirectURL string) *GitHubProvid
 	}
 }
 
+// tracedClient records a client span (and http.client.request.duration) for
+// each call to GitHub, under the login request's server span.
+var tracedClient = &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}
+
+// withTracedClient makes the oauth2 package use tracedClient for its token
+// exchange and as the base transport of the token-authenticated client.
+func withTracedClient(ctx context.Context) context.Context {
+	return context.WithValue(ctx, oauth2.HTTPClient, tracedClient)
+}
+
 func (p *GitHubProvider) AuthCodeURL(state string) string { return p.cfg.AuthCodeURL(state) }
 
 func (p *GitHubProvider) Exchange(ctx context.Context, code string) (*oauth2.Token, error) {
-	return p.cfg.Exchange(ctx, code)
+	return p.cfg.Exchange(withTracedClient(ctx), code)
 }
 
 func (p *GitHubProvider) UserID(ctx context.Context, tok *oauth2.Token) (int64, error) {
@@ -49,7 +60,7 @@ func (p *GitHubProvider) UserID(ctx context.Context, tok *oauth2.Token) (int64, 
 	if err != nil {
 		return 0, err
 	}
-	resp, err := p.cfg.Client(ctx, tok).Do(req)
+	resp, err := p.cfg.Client(withTracedClient(ctx), tok).Do(req)
 	if err != nil {
 		return 0, err
 	}

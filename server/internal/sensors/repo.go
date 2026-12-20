@@ -6,7 +6,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/gruzilkin/iot-otel/server/internal/storage"
 	"github.com/jackc/pgx/v5"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // Querier is the subset of pgxpool.Pool the repo needs.
@@ -33,7 +35,12 @@ type pgxRepo struct{ q Querier }
 
 func NewPgxRepo(q Querier) SensorRepo { return &pgxRepo{q: q} }
 
-func (r *pgxRepo) SmartFind(ctx context.Context, deviceID int64, sensorName string, start, end time.Time, limit int) ([]Point, error) {
+func (r *pgxRepo) SmartFind(ctx context.Context, deviceID int64, sensorName string, start, end time.Time, limit int) (_ []Point, err error) {
+	// One operation per sensor, so the parallel fan-out in ReadData shows up side
+	// by side in a trace, and the duration metric can be split by sensor.
+	ctx, q := storage.StartQuery(ctx, "SmartFind", attribute.String("iot.sensor.name", sensorName))
+	defer func() { q.End(err) }()
+
 	rows, err := r.q.Query(ctx, smartFindSQL, deviceID, sensorName, start, end, limit)
 	if err != nil {
 		return nil, err
@@ -49,9 +56,10 @@ func (r *pgxRepo) SmartFind(ctx context.Context, deviceID int64, sensorName stri
 		}
 		pts = append(pts, Point{TimestampMillis: ts.UnixMilli(), Value: Floor3(v)})
 	}
-	if err := rows.Err(); err != nil {
+	if err = rows.Err(); err != nil {
 		return nil, err
 	}
+	q.Span().SetAttributes(attribute.Int("iot.points", len(pts)))
 	// UNION does not guarantee order; the chart expects ascending time.
 	slices.SortFunc(pts, func(a, b Point) int { return cmp.Compare(a.TimestampMillis, b.TimestampMillis) })
 	return pts, nil

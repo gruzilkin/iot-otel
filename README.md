@@ -52,7 +52,7 @@ See `.env.example`. Key variables:
 | `DB_HOST`/`DB_PORT`/`DB_USER`/`DB_PASSWORD`/`DB_NAME` | localhost/5432/user/secret/fileserver | DB (or set `DATABASE_URL`) |
 | `BATCH_MAX_SIZE` / `BATCH_MAX_LATENCY` / `BATCH_QUEUE_CAP` | 500 / 500ms / 4096 | write batching + backpressure |
 | `OAUTH_GITHUB_CLIENT_ID` / `_SECRET` / `OAUTH_REDIRECT_URL` | — | GitHub login |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` + standard `OTEL_*` | unset = metrics & logs off | metrics + logs destination (URL with scheme, e.g. `http://collector:4317`) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` + standard `OTEL_*` | unset = metrics, traces & logs off | metrics + traces + logs destination (URL with scheme, e.g. `http://collector:4317`) |
 
 ## Build & test
 
@@ -109,4 +109,18 @@ docker compose -f docker-compose.device.yml up --build -d
 - Logs: the same endpoint also exports application logs (stdlib `slog` bridged
   via `otelslog`, still an OTel beta signal). Logs fan out to **both** stdout and
   OTLP, so `docker logs` keeps working; when the endpoint is unset, logs stay
-  stdout-only. No trace correlation yet (the service has no tracer).
+  stdout-only. Request handlers log with the request context, so their records
+  carry the trace id.
+- Traces: the same endpoint also receives spans (sampler defaults to
+  `parentbased_always_on`; tune with `OTEL_TRACES_SAMPLER`/`_ARG`). Each HTTP
+  request is a server span named by route (`GET /charts/{deviceId}`); under it,
+  chart reads show `sensors.ReadData` → one `SmartFind` span per sensor →
+  pgx pool acquire + SQL spans, and login shows the GitHub calls. Health probes
+  and the long-lived realtime SSE stream are not traced. Background work (batch
+  writer, device token lookup) gets no spans, only metrics.
+- Request/DB metrics: `http.server.request.duration` (by `http.route`),
+  `http.client.request.duration` (GitHub), `db.client.operation.duration` (by
+  `db.operation.name`, plus `error.type` on failure), and `pgxpool.*` pool
+  gauges. Each repository call names itself with `storage.StartQuery(ctx,
+  "SmartFind", attrs...)`: the name becomes the span name and the metric's
+  `db.operation.name`, and `attrs` go on both (keep them low-cardinality).

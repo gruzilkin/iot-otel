@@ -61,13 +61,13 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 	tok, err := a.provider.Exchange(r.Context(), r.URL.Query().Get("code"))
 	if err != nil {
-		a.log.Error("oauth exchange", "err", err)
+		a.log.ErrorContext(r.Context(), "oauth exchange", "err", err)
 		http.Error(w, "authentication failed", http.StatusBadGateway)
 		return
 	}
 	uid, err := a.provider.UserID(r.Context(), tok)
 	if err != nil {
-		a.log.Error("oauth user lookup", "err", err)
+		a.log.ErrorContext(r.Context(), "oauth user lookup", "err", err)
 		http.Error(w, "authentication failed", http.StatusBadGateway)
 		return
 	}

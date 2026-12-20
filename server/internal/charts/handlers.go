@@ -46,7 +46,7 @@ func NewHandler(reader Reader, authz Authorizer, log *slog.Logger) *Handler {
 func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, deviceID int64) bool {
 	ok, err := h.authz.Authorize(r.Context(), deviceID)
 	if err != nil {
-		h.log.Error("authorize", "err", err)
+		h.log.ErrorContext(r.Context(), "authorize", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return false
 	}
@@ -68,7 +68,7 @@ func (h *Handler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := h.read(r.Context(), deviceID, time.UnixMilli(0), time.Now())
 	if err != nil {
-		h.log.Error("read chart data", "err", err)
+		h.log.ErrorContext(r.Context(), "read chart data", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -78,7 +78,7 @@ func (h *Handler) Page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := web.RenderChart(w, web.ChartPage{DeviceID: deviceID, Data: template.JS(js)}); err != nil {
-		h.log.Error("render chart", "err", err)
+		h.log.ErrorContext(r.Context(), "render chart", "err", err)
 	}
 }
 
@@ -95,13 +95,13 @@ func (h *Handler) Partial(w http.ResponseWriter, r *http.Request) {
 	end := queryMillis(r, "end", time.Now())
 	data, err := h.read(r.Context(), deviceID, start, end)
 	if err != nil {
-		h.log.Error("read chart data", "err", err)
+		h.log.ErrorContext(r.Context(), "read chart data", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(data); err != nil {
-		h.log.Error("encode partial", "err", err)
+		h.log.ErrorContext(r.Context(), "encode partial", "err", err)
 	}
 }
 
