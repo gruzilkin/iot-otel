@@ -23,7 +23,6 @@ var schemaFiles = []string{
 	"1-devices.sql",
 	"2-device_access_tokens.sql",
 	"3-sensor_data.sql",
-	"4-sensor_data_weights.sql",
 }
 
 // Postgres is a throwaway Postgres container plus a connected pool.
@@ -77,7 +76,7 @@ func (p *Postgres) Close(ctx context.Context) error {
 // tests so each starts from an empty, deterministic state.
 func (p *Postgres) Truncate(ctx context.Context) error {
 	_, err := p.Pool.Exec(ctx,
-		`TRUNCATE devices, access_tokens, sensor_data, sensor_data_weights RESTART IDENTITY CASCADE`)
+		`TRUNCATE devices, access_tokens, sensor_data RESTART IDENTITY CASCADE`)
 	return err
 }
 

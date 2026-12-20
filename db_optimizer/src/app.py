@@ -27,13 +27,11 @@ def fetch_tail(connection, device_id, sensor_name, include_timestamp=False):
 		sql = f"""WITH last_received_at AS (
 					SELECT MAX(received_at) as last_received_at
 					FROM sensor_data
-					JOIN sensor_data_weights USING (id)
-					WHERE device_id = %s AND sensor_name = %s
+					WHERE device_id = %s AND sensor_name = %s AND weight > 0
 				), last_peak AS (
 					SELECT *
 					FROM sensor_data
-					JOIN sensor_data_weights USING (id)
-					WHERE device_id = %s AND sensor_name = %s
+					WHERE device_id = %s AND sensor_name = %s AND weight > 0
 					AND received_at > (SELECT last_received_at - interval '15 minute'  FROM last_received_at)
 					ORDER BY weight DESC
 					LIMIT 1
@@ -69,13 +67,13 @@ def remove_old_data(connection):
 		WHERE received_at < now() - interval '1 week'""")
 
 
-def update_weight(connection, series, overwrite_with_higher_weights_only = True):
+def update_weight(connection, series):
 	with connection.cursor() as cursor:
-		sql = f"""INSERT INTO sensor_data_weights (id, weight) VALUES %s
-		ON CONFLICT (id) DO UPDATE SET weight = EXCLUDED.weight
-		{'WHERE sensor_data_weights.weight < EXCLUDED.weight' if overwrite_with_higher_weights_only else ''}"""
+		sql = """UPDATE sensor_data s SET weight = v.weight
+		FROM (VALUES %s) AS v(id, weight)
+		WHERE s.id = v.id AND s.weight IS DISTINCT FROM v.weight"""
 		data = [(id, weight) for id, weight in series.items()]
-		psycopg2.extras.execute_values(cursor, sql, data)
+		psycopg2.extras.execute_values(cursor, sql, data, template="(%s::int, %s::real)", page_size=1000)
 
 
 def calculate_weights(data, ratio = 1):
@@ -146,8 +144,9 @@ def process_weights(recalculate = True):
                     continue
             
             weights = calculate_weights_for_series(df.sensor_value)
-            weights = weights[weights > 0]
-            update_weight(connection, weights, overwrite_with_higher_weights_only = not recalculate)
+            if not recalculate:
+                weights = weights.drop(weights.index.min())
+            update_weight(connection, weights)
         connection.commit()
 
 

@@ -100,8 +100,8 @@ docker compose -f docker-compose.device.yml up --build -d
 ## Verification notes
 
 - Data path verified end-to-end against Postgres: device client → gRPC → rows with
-  device timestamps and ascending ids; `db_optimizer` populates
-  `sensor_data_weights`.
+  device timestamps and ascending ids; `db_optimizer` fills
+  `sensor_data.weight`.
 - Web path verified: authed `/devices`, `/charts/{id}` + `/partial` (ownership
   enforced; 401 without a session), realtime SSE stream, static assets.
 - Metrics: enable by pointing `OTEL_EXPORTER_OTLP_ENDPOINT` at a collector /

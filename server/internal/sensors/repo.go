@@ -16,15 +16,16 @@ type Querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-// smartFindSQL is ported verbatim from the legacy CustomSensorDataRepositoryImpl:
-// the first point in range, the top-N points by Douglas–Peucker weight, and the
-// last point in range. UNION (not UNION ALL) deduplicates identical rows.
+// smartFindSQL: the first point in range, the top-N points by Douglas–Peucker
+// weight, and the last point in range. UNION (not UNION ALL) deduplicates
+// identical rows.
 const smartFindSQL = `(SELECT sensor_value, received_at FROM sensor_data
  WHERE device_id = $1 AND sensor_name = $2 AND received_at >= $3 AND received_at <= $4
  ORDER BY received_at ASC, id ASC LIMIT 1)
 UNION
-(SELECT sensor_value, received_at FROM sensor_data JOIN sensor_data_weights USING (id)
+(SELECT sensor_value, received_at FROM sensor_data
  WHERE device_id = $1 AND sensor_name = $2 AND received_at >= $3 AND received_at <= $4
+   AND weight IS NOT NULL
  ORDER BY weight DESC LIMIT $5)
 UNION
 (SELECT sensor_value, received_at FROM sensor_data
