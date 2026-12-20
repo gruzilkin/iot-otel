@@ -28,9 +28,10 @@ func TestHTTPHandlerNamesSpansByRoute(t *testing.T) {
 	mux.HandleFunc("GET /charts/{deviceId}", ok)
 	mux.HandleFunc("GET /charts/{deviceId}/realtime", ok)
 	mux.HandleFunc("GET /healthz", ok)
+	mux.Handle("GET /css/", http.HandlerFunc(ok))
 	h := NewHTTPHandler(copyingMiddleware(otelhttp.RouteMiddleware(mux)), otelhttp.WithTracerProvider(tp))
 
-	for _, path := range []string{"/charts/42", "/charts/42/realtime", "/healthz"} {
+	for _, path := range []string{"/charts/42", "/charts/42/realtime", "/healthz", "/css/site.css"} {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
 	}
 
@@ -40,7 +41,7 @@ func TestHTTPHandlerNamesSpansByRoute(t *testing.T) {
 		for i, s := range spans {
 			names[i] = s.Name()
 		}
-		t.Fatalf("got %d spans %v, want only the chart page (realtime and healthz filtered)", len(spans), names)
+		t.Fatalf("got %d spans %v, want only the chart page (realtime, healthz and static filtered)", len(spans), names)
 	}
 	if got, want := spans[0].Name(), "GET /charts/{deviceId}"; got != want {
 		t.Errorf("span name = %q, want %q", got, want)

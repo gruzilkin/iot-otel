@@ -115,8 +115,8 @@ docker compose -f docker-compose.device.yml up --build -d
   `parentbased_always_on`; tune with `OTEL_TRACES_SAMPLER`/`_ARG`). Each HTTP
   request is a server span named by route (`GET /charts/{deviceId}`); under it,
   chart reads show `sensors.ReadData` → one `SmartFind` span per sensor →
-  pgx pool acquire + SQL spans, and login shows the GitHub calls. Health probes
-  and the long-lived realtime SSE stream are not traced. Background work (batch
+  pgx pool acquire + SQL spans, and login shows the GitHub calls. Health probes,
+  static assets and the long-lived realtime SSE stream are not traced. Background work (batch
   writer, device token lookup) gets no spans, only metrics.
 - Request/DB metrics: `http.server.request.duration` (by `http.route`),
   `http.client.request.duration` (GitHub), `db.client.operation.duration` (by

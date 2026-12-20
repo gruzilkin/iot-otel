@@ -14,9 +14,9 @@ import (
 // CSRF middleware in between copy the request, so this outer handler never sees
 // the pattern ServeMux sets.
 //
-// Health probes are filtered out as noise, and so is the realtime SSE stream:
-// it stays open for as long as the tab does, so its span would last hours and
-// its duration would swamp the latency histogram.
+// Health probes and static assets are filtered out as noise, and so is the
+// realtime SSE stream: it stays open for as long as the tab does, so its span
+// would last hours and its duration would swamp the latency histogram.
 func NewHTTPHandler(h http.Handler, opts ...otelhttp.Option) http.Handler {
 	opts = append([]otelhttp.Option{
 		otelhttp.WithRouteTracking(),
@@ -28,6 +28,8 @@ func NewHTTPHandler(h http.Handler, opts ...otelhttp.Option) http.Handler {
 func traced(r *http.Request) bool {
 	switch {
 	case r.URL.Path == "/healthz", r.URL.Path == "/readyz":
+		return false
+	case strings.HasPrefix(r.URL.Path, "/css/"):
 		return false
 	case strings.HasSuffix(r.URL.Path, "/realtime"):
 		return false
